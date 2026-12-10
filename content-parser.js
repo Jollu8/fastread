@@ -206,7 +206,42 @@
     return result;
   }
 
-  const api = { version: 4, tokenize, readMarkdown };
+  // A hard hyphen in typeset text can be either a wrap or part of the word.
+  function joinPdfLines(lines) {
+    return lines.join("\n").replace(/(\p{L}+)([-\u00ad])\n(?=(\p{Ll}+))/gu, (_, left, dash, right) => {
+      const compound = dash === "-" && (/^(?:то|либо|нибудь|ка|таки)$/iu.test(right) ||
+        /^(?:кое|по|во|из|вице|мини|экс|бизнес|онлайн|интернет)$/iu.test(left) ||
+        left.toLowerCase() === right);
+      return left + (compound ? "-" : "");
+    }).replace(/\n/g, " ");
+  }
+
+  function cleanPdfPages(pages) {
+    const repeats = new Map();
+    const key = line => line.edge + ":" + line.text.replace(/\d+/g, "#");
+    for (const lines of pages) {
+      const keys = new Set([lines[0], lines.at(-1)].filter(line => line?.edge).map(key));
+      for (const value of keys) repeats.set(value, (repeats.get(value) || 0) + 1);
+    }
+    const cleaned = pages.map((lines, page) => lines.filter((line, index) => {
+      if (!line.edge || (index !== 0 && index !== lines.length - 1)) return true;
+      if (line.text === String(page + 1)) return false;
+      return (repeats.get(key(line)) || 0) < Math.max(3, Math.ceil(pages.length * .03));
+    }).map(line => line.text));
+    for (let page = 1; page < cleaned.length; page++) {
+      const before = cleaned[page - 1], after = cleaned[page];
+      const tail = before.at(-1);
+      const head = after[0]?.match(/^(\p{Ll}+[.,;:!?»”)]*)(?:\s+|$)/u);
+      if (tail && /\p{L}[-\u00ad]$/u.test(tail) && head) {
+        before[before.length - 1] = joinPdfLines([tail, head[1]]);
+        after[0] = after[0].slice(head[0].length);
+        if (!after[0]) after.shift();
+      }
+    }
+    return cleaned;
+  }
+
+  const api = { version: 5, tokenize, readMarkdown, cleanPdfPages, joinPdfLines };
   root.FastReadContent = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

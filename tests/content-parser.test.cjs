@@ -124,3 +124,14 @@ test("large unmatched bracket input is handled without recursive parsing", () =>
   const text = "(".repeat(50000);
   assert.deepEqual(content.tokenize(text), [text]);
 });
+
+test("PDF wrapping respects lexical hyphens and explicit soft hyphens", () => {
+  assert.equal(content.joinPdfLines(["Однажды кто-", "то открыл кни-", "гу про кого-либо."]), "Однажды кто-то открыл книгу про кого-либо.");
+  assert.equal(content.joinPdfLines(["Ма\u00ad", "ленький"]), "Маленький");
+});
+
+test("PDF margins are distinct from body numbers and wraps continue across pages", () => {
+  const page = (n, body) => [{ text: "Название книги", edge: "top" }, ...body.map(text => ({text, edge: ""})), {text: String(n), edge: "bottom"}];
+  assert.deepEqual(content.cleanPdfPages([page(1, ["1", "Пере-"]), page(2, ["ход. Дальше."]), page(3, ["Конец."])]),
+    [["1", "Переход."], ["Дальше."], ["Конец."]]);
+});

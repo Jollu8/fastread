@@ -571,8 +571,7 @@
       throw new Error("Обработчик PDF недоступен. Перезагрузите приложение и попробуйте ещё раз.");
     }
     const document = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-    const result = [];
-    result.locations = [];
+    const pages = [];
     try {
       for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
         const page = await document.getPage(pageNumber);
@@ -614,21 +613,28 @@
               text += item.text;
               previous = item;
             }
-            return text.trim();
+            const height = page.view[3] - page.view[1];
+            const position = (line.y - page.view[1]) / height;
+            return { text: text.trim(), edge: position < .08 ? "bottom" : position > .92 ? "top" : "" };
           })
-          .filter(Boolean);
-
-        const start = result.length;
-        for (const segment of splitPdfCodeBlocks(pageLines)) {
-          if (segment.type === "code") result.push(segment);
-          else for (const word of normalizeText(segment.text)) result.push(word);
-        }
-        if (result.length > start) result.locations.push({ index: start, title: `Стр. ${pageNumber} · ${pageLines[0].slice(0, 80)}` });
+          .filter(line => line.text);
+        pages.push(pageLines);
         page.cleanup();
       }
     } finally {
       await document.destroy();
     }
+    const result = [];
+    result.locations = [];
+    const cleaned = window.FastReadContent.cleanPdfPages(pages);
+    cleaned.forEach((lines, index) => {
+      const start = result.length;
+      for (const segment of splitPdfCodeBlocks(lines)) {
+        if (segment.type === "code") result.push(segment);
+        else for (const word of normalizeText(segment.text)) result.push(word);
+      }
+      if (result.length > start) result.locations.push({ index: start, title: `Стр. ${index + 1} · ${lines[0].slice(0, 80)}` });
+    });
     return result;
   }
 
@@ -653,7 +659,7 @@
     let code = [];
 
     const flushProse = () => {
-      if (prose.length) segments.push({ type: "text", text: prose.join(" ") });
+      if (prose.length) segments.push({ type: "text", text: window.FastReadContent.joinPdfLines(prose) });
       prose = [];
     };
     const flushCode = () => {
@@ -814,6 +820,16 @@
     $("readerStatus").textContent = complete ? "Готово" : holdingCode ? "Пауза для фрагмента" : isPlaying ? "В вашем ритме" : "На паузе";
     pauseBtn.textContent = isPlaying ? "Ⅱ" : "▶";
     pauseBtn.setAttribute("aria-label", complete ? "Читать ещё раз" : isPlaying ? "Пауза" : "Продолжить");
+    const context = $("pauseContext");
+    context.hidden = isPlaying || complete || displayedIndex < 0 || !words[displayedIndex] || mode === "code";
+    if (!context.hidden) {
+      const [start, end] = sentenceRange();
+      const mark = document.createElement("mark");
+      mark.textContent = itemText(words[displayedIndex]);
+      $("sentenceText").replaceChildren(words.slice(start, displayedIndex).map(itemText).join(" ") + " ", mark,
+        " " + words.slice(displayedIndex + 1, end).map(itemText).join(" "));
+      mark.parentElement.scrollTop = Math.max(0, mark.offsetTop - mark.parentElement.clientHeight / 2);
+    }
     $("readerHint").textContent = complete ? "Вы прочитали весь документ" : holdingCode ? "Продолжите, когда будете готовы" : isPlaying ? "Коснитесь экрана, чтобы сделать паузу" : "Коснитесь экрана, чтобы продолжить";
     $("readerMusicNotice").hidden = !musicFailure || !isPlaying || !readerScreen.classList.contains("active");
     $("readerSpeedDown").disabled = Number(wpmInput.value) <= 100;
@@ -1050,7 +1066,78 @@
     button.title = active ? "Выйти из полноэкранного режима" : "На весь экран";
   }
 
+  const itemText = item => typeof item === "string" ? item : item.text;
+
+  function sentenceRange() {
+    const boundary = index => {
+      if (index < 0 || index >= words.length - 1) return true;
+      const structural = item => item.type && item.type !== "group";
+      return structural(words[index]) || structural(words[index + 1]) ||
+        /[.!?…][»”’"')\]]*$/u.test(itemText(words[index]));
+    };
+    let start = displayedIndex, end = displayedIndex;
+    while (!boundary(start - 1)) start--;
+    while (!boundary(end)) end++;
+    return [start, end + 1];
+  }
+
+  let searchBook, searchText, sourceText, offsets, hits = [], hit = 0;
+  const fold = text => text.replace(/\p{Lu}/gu, ch => ch.toLowerCase().slice(0, ch.length)).replace(/ё/g, "е").replace(/\s+/gu, " ");
+
+  function searchPhrase() {
+    const query = fold($("bookQuery").value).trim();
+    hits = [];
+    hit = 0;
+    if (query) {
+      if (searchBook !== words) {
+        searchBook = words;
+        let length = 0;
+        offsets = [];
+        sourceText = words.map(item => {
+          offsets.push(length);
+          const text = itemText(item).replace(/\s+/gu, " ");
+          length += text.length + 1;
+          return text;
+        }).join(" ");
+        searchText = fold(sourceText);
+      }
+      for (let at = searchText.indexOf(query); at >= 0; at = searchText.indexOf(query, at + query.length)) hits.push(at);
+    }
+    $("searchMatches").hidden = !query;
+    $("applyPosition").disabled = !!query && !hits.length;
+    showMatch();
+  }
+
+  function showMatch() {
+    $("matchCount").textContent = hits.length ? `${hit + 1} из ${hits.length}` : "Совпадений нет";
+    $("previousMatch").disabled = hit === 0;
+    $("nextMatch").disabled = hit >= hits.length - 1;
+    if (!hits.length) {
+      if ($("bookQuery").value.trim()) $("positionPreview").replaceChildren();
+      else previewBookPosition();
+      return;
+    }
+    let low = 0, high = offsets.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (offsets[mid] <= hits[hit]) low = mid + 1;
+      else high = mid;
+    }
+    $("bookPosition").value = String(low - 1);
+    previewBookPosition();
+    const at = hits[hit], size = fold($("bookQuery").value).trim().length;
+    const mark = document.createElement("mark");
+    mark.textContent = sourceText.slice(at, at + size);
+    $("positionPreview").replaceChildren(sourceText.slice(Math.max(0, at - 55), at), mark, sourceText.slice(at + size, at + size + 90));
+  }
+
+  function resetSearch() {
+    $("bookQuery").value = "";
+    searchPhrase();
+  }
+
   function openBookNavigation() {
+    if (searchBook !== words) { searchBook = searchText = sourceText = offsets = null; }
     const locations = words.locations?.length ? words.locations : [];
     const select = $("bookSection");
     select.replaceChildren();
@@ -1069,6 +1156,7 @@
     const slider = $("bookPosition");
     slider.max = String(words.length - 1);
     slider.value = String(Math.max(0, displayedIndex));
+    resetSearch();
     previewBookPosition();
     $("bookNavigation").showModal();
   }
@@ -1189,8 +1277,16 @@
   $("codePagePrevBtn").addEventListener("click", () => { codePageIndex = Math.max(0, codePageIndex - 1); renderCodePage(); });
   $("codePageNextBtn").addEventListener("click", () => { codePageIndex = Math.min(codePages.length - 1, codePageIndex + 1); renderCodePage(); });
   $("readerProgress").addEventListener("click", openBookNavigation);
-  $("bookPosition").addEventListener("input", previewBookPosition);
+  $("bookQuery").addEventListener("input", searchPhrase);
+  $("bookQuery").addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); if (hit + 1 < hits.length) { hit++; showMatch(); } }
+  });
+  $("previousMatch").onclick = () => { hit--; showMatch(); };
+  $("nextMatch").onclick = () => { hit++; showMatch(); };
+  $("sentenceRestart").onclick = () => { currentIndex = sentenceRange()[0]; play(); };
+  $("bookPosition").addEventListener("input", () => { resetSearch(); previewBookPosition(); });
   $("bookSection").addEventListener("change", () => {
+    resetSearch();
     $("bookPosition").value = $("bookSection").value;
     previewBookPosition();
   });

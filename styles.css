@@ -385,3 +385,8 @@ button.reader-progress::after { content: " ⌄"; }
 #bookNavigation #sectionField { align-items: stretch; flex-direction: column; }
 #bookSection { width: 100%; }
 #positionPreview { min-height: 3em; line-height: 1.5; overflow-wrap: anywhere; }
+#pauseContext { width: min(94%, 56ch); text-align: center; margin-bottom: 6px; }
+#sentenceText { position: relative; max-height: 12dvh; overflow-y: auto; line-height: 1.45; color: var(--muted); font-size: 15px; }
+#pauseContext:not([hidden]) + .reader-hint { display: none; }
+#pauseContext mark, #positionPreview mark { background: var(--field); color: var(--fg); font-weight: 700; }
+#searchMatches { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
