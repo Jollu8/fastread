@@ -2,13 +2,14 @@
 "use strict";
 
 const CACHE_PREFIX = "fastread-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v6`;
+const CACHE_NAME = `${CACHE_PREFIX}v8`;
 const SHELL_FILES = [
   "./",
   "index.html",
   "styles.css",
   "app.js",
   "content-parser.js",
+  "epub.js",
   "music-modes.js",
   "music-player.js",
   "assets/vendor/marked.min.js",

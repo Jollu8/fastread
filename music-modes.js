@@ -21,11 +21,11 @@
     }),
     Object.freeze({
       id: "adrenaline",
-      name: "Adrenaline",
-      description: "Сердцебиение и напряжённый синтезаторный бас",
-      icon: "♥︎",
+      name: "Орбита",
+      description: "Мягкий бас, пульсирующий ритм и стереоарпеджио",
+      icon: "◎",
       range: "300–499",
-      source: "assets/sounds/tomas_herudek-heartbeat-and-tense-synth-529666.mp3"
+      source: "assets/sounds/stereo-motion.mp3"
     }),
     Object.freeze({
       id: "hyperflow",

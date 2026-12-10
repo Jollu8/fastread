@@ -51,6 +51,7 @@
   let activeTab = "home";
   let countedWords = null;
   let documentWordCount = 0;
+  const wordForms = new Intl.PluralRules("ru");
   const backgroundAudio = $("backgroundAudio");
   let musicFailure = null;
   let musicMode = DEFAULT_SETTINGS.musicMode;
@@ -556,7 +557,9 @@
     }
     const count = documentWordCount;
     const minutes = Math.max(1, Math.ceil(count / Number(wpmInput.value)));
-    $("documentMeta").textContent = ready ? `${count.toLocaleString("ru-RU")} слов · ≈ ${minutes} мин` : "Только на устройстве";
+    const noun = { one: "слово", few: "слова" }[wordForms.select(count)] || "слов";
+    const duration = minutes < 60 ? `${minutes} мин` : [`${Math.floor(minutes / 60)} ч`, minutes % 60 ? `${minutes % 60} мин` : ""].filter(Boolean).join(" ");
+    $("documentMeta").textContent = ready ? `${count.toLocaleString("ru-RU")} ${noun} · ≈ ${duration}` : "Только на устройстве";
     $("startBtn").disabled = !ready || loadingFile;
     $("demoBtn").disabled = loadingFile;
     $("startBtn").textContent = ready && currentIndex > 0 && currentIndex < words.length ? "Продолжить чтение" : "Начать чтение";
@@ -568,15 +571,16 @@
       throw new Error("Обработчик PDF недоступен. Перезагрузите приложение и попробуйте ещё раз.");
     }
     const document = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-    const segments = [];
+    const result = [];
+    result.locations = [];
     try {
       for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
         const page = await document.getPage(pageNumber);
         const content = await page.getTextContent();
         const positionedItems = content.items
-          .filter((item) => "str" in item && item.str.trim())
+          .filter((item) => "str" in item && item.str.length)
           .map((item) => ({
-            text: item.str.trim(),
+            text: item.str,
             x: item.transform[4],
             y: item.transform[5],
             width: item.width,
@@ -614,15 +618,18 @@
           })
           .filter(Boolean);
 
-        segments.push(...splitPdfCodeBlocks(pageLines));
+        const start = result.length;
+        for (const segment of splitPdfCodeBlocks(pageLines)) {
+          if (segment.type === "code") result.push(segment);
+          else for (const word of normalizeText(segment.text)) result.push(word);
+        }
+        if (result.length > start) result.locations.push({ index: start, title: `Стр. ${pageNumber} · ${pageLines[0].slice(0, 80)}` });
         page.cleanup();
       }
     } finally {
       await document.destroy();
     }
-    return segments.flatMap((segment) => segment.type === "code"
-      ? [{ type: "code", text: segment.text }]
-      : normalizeText(segment.text));
+    return result;
   }
 
   function isCodeLikeLine(line) {
@@ -664,10 +671,12 @@
       }
     });
     flushCode();
+    flushProse();
     return segments;
   }
 
   async function parseFile(file, name = file.name || "") {
+    if (/\.epub$/i.test(name) || file.type === "application/epub+zip") return window.readEpub(file);
     const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(name);
     const isMarkdown = file.type === "text/markdown" || /\.(?:md|markdown)$/i.test(name);
     if (isPdf) return readPdf(file);
@@ -712,8 +721,8 @@
     updateSelectedDocument();
     setStatus("Открываем документ…");
     try {
-      if (!/\.(txt|md|markdown|pdf)$/i.test(file.name) && !["text/plain", "text/markdown", "application/pdf"].includes(file.type)) {
-        throw new Error("Выберите файл TXT, Markdown или PDF.");
+      if (!/\.(txt|md|markdown|pdf|epub)$/i.test(file.name) && !["text/plain", "text/markdown", "application/pdf", "application/epub+zip"].includes(file.type)) {
+        throw new Error("Выберите файл TXT, Markdown, PDF или EPUB.");
       }
       const loadedWords = await parseFile(file);
       if (generation !== importGeneration) return;
@@ -883,7 +892,8 @@
       $("codeLanguage").textContent = item.language || (item.type === "table" ? "Markdown" : "");
       if (repaginate || previous !== index) {
         codePageIndex = 0;
-        codePages = paginateCode(item.text);
+        codePages = item.type === "code" ? [item.text] : paginateCode(item.text);
+        if (previous !== index) codeContent.scrollTop = 0;
       }
       renderCodePage();
     } else if (typeof item === "object") {
@@ -1040,6 +1050,44 @@
     button.title = active ? "Выйти из полноэкранного режима" : "На весь экран";
   }
 
+  function openBookNavigation() {
+    const locations = words.locations?.length ? words.locations : [];
+    const select = $("bookSection");
+    select.replaceChildren();
+    function add(index, title) {
+      select.add(new Option(title, String(index)));
+    }
+    if (locations.length) {
+      for (const entry of locations) add(entry.index, entry.title);
+    } else {
+      words.forEach((item, index) => {
+        if (item.type === "heading") add(index, item.text);
+      });
+    }
+    if (select.length && select.options[0].value !== "0") select.add(new Option("Начало книги", "0"), 0);
+    $("sectionField").hidden = !select.length;
+    const slider = $("bookPosition");
+    slider.max = String(words.length - 1);
+    slider.value = String(Math.max(0, displayedIndex));
+    previewBookPosition();
+    $("bookNavigation").showModal();
+  }
+
+  function previewBookPosition() {
+    const index = Number($("bookPosition").value);
+    const select = $("bookSection");
+    let low = 0, high = select.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (Number(select.options[mid].value) <= index) low = mid + 1;
+      else high = mid;
+    }
+    select.selectedIndex = low - 1;
+    $("positionPercent").textContent = Math.round(index / Math.max(1, words.length - 1) * 100) + "%";
+    $("positionPreview").textContent = words.slice(index, index + 16)
+      .map(item => typeof item === "string" ? item : item.text).join(" ").slice(0, 240);
+  }
+
   function jumpWords(delta) {
     if (!words.length) return;
     const wasPlaying = isPlaying;
@@ -1070,7 +1118,7 @@
   }
 
   function handleReaderTap(event) {
-    if (Date.now() < ignoreClickUntil || event.target.closest("button, .code-card, .reader-header, .reader-speed, .reader-music-notice, .reader-music-panel")) return;
+    if (Date.now() < ignoreClickUntil || event.target.closest("dialog, button, .code-card, .reader-header, .reader-speed, .reader-music-notice, .reader-music-panel")) return;
     isPlaying ? pause() : play();
   }
 
@@ -1140,6 +1188,21 @@
   $("codeContinueBtn").addEventListener("click", play);
   $("codePagePrevBtn").addEventListener("click", () => { codePageIndex = Math.max(0, codePageIndex - 1); renderCodePage(); });
   $("codePageNextBtn").addEventListener("click", () => { codePageIndex = Math.min(codePages.length - 1, codePageIndex + 1); renderCodePage(); });
+  $("readerProgress").addEventListener("click", openBookNavigation);
+  $("bookPosition").addEventListener("input", previewBookPosition);
+  $("bookSection").addEventListener("change", () => {
+    $("bookPosition").value = $("bookSection").value;
+    previewBookPosition();
+  });
+  $("applyPosition").addEventListener("click", () => {
+    const target = Number($("bookPosition").value);
+    $("bookNavigation").close();
+    renderWord(target);
+    holdingCode = isWholeCard(words[target]);
+    currentIndex = holdingCode ? target + 1 : target;
+    updateReaderStatus();
+    saveState();
+  });
   $("rewindBtn").addEventListener("click", () => jumpWords(-10));
   $("forwardBtn").addEventListener("click", () => jumpWords(10));
   $("exitBtn").addEventListener("click", exitReading);
@@ -1147,7 +1210,7 @@
   document.addEventListener("fullscreenchange", updateReaderFullscreenControl);
   readerScreen.addEventListener("click", handleReaderTap);
   readerScreen.addEventListener("touchstart", (event) => {
-    if (event.target.closest("button, .code-card, .reader-music-notice, .reader-music-panel")) return;
+    if (event.target.closest("dialog, button, .code-card, .reader-music-notice, .reader-music-panel")) return;
     const touch = event.changedTouches[0];
     touchStart = { x: touch.clientX, y: touch.clientY };
   }, { passive: true });
@@ -1164,7 +1227,7 @@
   }, { passive: true });
   readerScreen.addEventListener("touchcancel", () => { touchStart = null; }, { passive: true });
   document.addEventListener("keydown", (event) => {
-    if (!readerScreen.classList.contains("active") || event.target.closest("button, input, select")) return;
+    if (!readerScreen.classList.contains("active") || event.target.closest("dialog, button, input, select")) return;
     if (event.code === "Space") { event.preventDefault(); isPlaying ? pause() : play(); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); jumpWords(-10); }
     else if (event.key === "ArrowRight") { event.preventDefault(); jumpWords(10); }

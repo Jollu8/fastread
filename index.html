@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f5f7">
-  <meta name="description" content="FastRead — чтение в своём ритме. TXT, Markdown и PDF, сохранённые на вашем устройстве.">
+  <meta name="description" content="FastRead — чтение в своём ритме. TXT, Markdown, PDF и EPUB, сохранённые на вашем устройстве.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>FastRead — в своём ритме</title>
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="assets/vendor/marked.min.js" defer></script>
   <script src="assets/vendor/pdf.min.js" defer></script>
+  <script src="epub.js" defer></script>
   <script src="content-parser.js" defer></script>
   <script src="music-modes.js" defer></script>
   <script src="music-player.js" defer></script>
@@ -54,15 +55,15 @@
       </div>
 
       <section class="card import-card" aria-label="Загрузка текста">
-        <button class="file-btn import-button" id="chooseFileBtn" type="button"><span class="upload-icon"><svg class="icon"><use href="#icon-upload"/></svg></span><span class="import-copy"><strong>Открыть документ</strong><span>TXT, Markdown или PDF</span></span><svg class="icon small-chevron"><use href="#icon-chevron"/></svg></button>
-        <input type="file" id="fileInput" accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf">
+        <button class="file-btn import-button" id="chooseFileBtn" type="button"><span class="upload-icon"><svg class="icon"><use href="#icon-upload"/></svg></span><span class="import-copy"><strong>Открыть документ</strong><span>TXT, Markdown, PDF или EPUB</span></span><svg class="icon small-chevron"><use href="#icon-chevron"/></svg></button>
+        <input type="file" id="fileInput" accept=".txt,.md,.markdown,.pdf,.epub,application/epub+zip,text/plain,text/markdown,application/pdf">
         <div class="file-row"><span class="file-name" id="fileName">Файл ещё не выбран</span><span class="document-meta" id="documentMeta">На вашем устройстве</span></div>
       </section>
 
       <section class="card speed-card" aria-label="Скорость чтения">
         <div class="range-heading"><label for="wpmInput">Скорость чтения</label><span class="range-value"><strong id="wpmValue">300</strong> <span>слов/мин</span></span></div>
         <input type="range" id="wpmInput" min="100" max="1200" step="10" value="300">
-        <div class="range-limits"><span>Спокойно</span><span class="home-music-mode">♫ <span id="homeMusicModeName">Adrenaline</span></span><span>Быстро</span></div>
+        <div class="range-limits"><span>Спокойно</span><span class="home-music-mode">♫ <span id="homeMusicModeName">Орбита</span></span><span>Быстро</span></div>
       </section>
 
       <div class="home-actions">
@@ -91,12 +92,12 @@
         <div class="music-mode-grid" role="group" aria-label="Музыкальные режимы">
           <button class="music-mode" type="button" data-music-mode="focus" aria-pressed="false"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">◌</span><strong>Focus</strong><span class="music-mode-range">150–299</span></span><span class="music-mode-description">Ambient для концентрации</span></button>
           <button class="music-mode" type="button" data-music-mode="jazz" aria-pressed="false"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">♫</span><strong>Jazz Flow</strong><span class="music-mode-range">300–499</span></span><span class="music-mode-description">Джаз, бас и ударные</span></button>
-          <button class="music-mode" type="button" data-music-mode="adrenaline" aria-pressed="true"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">♥</span><strong>Adrenaline</strong><span class="music-mode-range">300–499</span></span><span class="music-mode-description">Сердцебиение и глубокий бас</span></button>
+          <button class="music-mode" type="button" data-music-mode="adrenaline" aria-pressed="true"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">◎</span><strong>Орбита</strong><span class="music-mode-range">300–499</span></span><span class="music-mode-description">Пульс, бас и стереоарпеджио</span></button>
           <button class="music-mode" type="button" data-music-mode="hyperflow" aria-pressed="false"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">≋</span><strong>Hyperflow</strong><span class="music-mode-range">500–799</span></span><span class="music-mode-description">Liquid drum &amp; bass</span></button>
           <button class="music-mode" type="button" data-music-mode="extreme" aria-pressed="false"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">ϟ</span><strong>Extreme</strong><span class="music-mode-range">800+</span></span><span class="music-mode-description">Электроника с плотным ритмом</span></button>
           <button class="music-mode" type="button" data-music-mode="silence" aria-pressed="false"><span class="music-mode-top"><span class="music-mode-icon" aria-hidden="true">○</span><strong>Silence</strong><span class="music-mode-range">Любая</span></span><span class="music-mode-description">Без музыки</span></button>
         </div>
-        <div class="music-volume-tools"><div class="music-volume-control"><label for="musicVolumeInput"><strong id="musicModeName">Adrenaline</strong><span id="musicVolumeValue">25%</span></label><input id="musicVolumeInput" type="range" min="0" max="100" step="1" value="25" aria-label="Громкость музыки"></div><button class="preview-btn music-mute-button" id="musicMuteBtn" type="button" aria-label="Выключить звук" aria-pressed="false">♫</button></div>
+        <div class="music-volume-tools"><div class="music-volume-control"><label for="musicVolumeInput"><strong id="musicModeName">Орбита</strong><span id="musicVolumeValue">25%</span></label><input id="musicVolumeInput" type="range" min="0" max="100" step="1" value="25" aria-label="Громкость музыки"></div><button class="preview-btn music-mute-button" id="musicMuteBtn" type="button" aria-label="Выключить звук" aria-pressed="false">♫</button></div>
       </div>
     </section>
 
@@ -105,10 +106,19 @@
   </main>
 
   <section class="reader-screen" id="readerScreen" aria-label="Экран чтения" data-mode="word">
-    <header class="reader-header"><button class="btn-icon reader-exit" id="exitBtn" type="button" aria-label="Выйти из чтения"><svg class="icon"><use href="#icon-chevron"/></svg></button><div class="reader-document"><strong id="readerDocumentTitle">Ваш документ</strong><span><span id="readerStatus">Чтение</span><span aria-hidden="true"> · </span><span id="readerMusicModeName">Adrenaline</span></span></div><button class="btn-icon reader-fullscreen-button" id="readerFullscreenBtn" type="button" aria-label="На весь экран" aria-pressed="false" title="На весь экран"><svg class="icon"><use href="#icon-fullscreen"/></svg></button><button class="btn-icon reader-music-button" id="readerMusicBtn" type="button" aria-label="Настроить музыку" aria-expanded="false" aria-controls="readerMusicPanel">♫</button><span class="reader-progress" id="readerProgress">0 / 0</span></header>
+    <header class="reader-header"><button class="btn-icon reader-exit" id="exitBtn" type="button" aria-label="Выйти из чтения"><svg class="icon"><use href="#icon-chevron"/></svg></button><div class="reader-document"><strong id="readerDocumentTitle">Ваш документ</strong><span><span id="readerStatus">Чтение</span><span aria-hidden="true"> · </span><span id="readerMusicModeName">Орбита</span></span></div><button class="btn-icon reader-fullscreen-button" id="readerFullscreenBtn" type="button" aria-label="На весь экран" aria-pressed="false" title="На весь экран"><svg class="icon"><use href="#icon-fullscreen"/></svg></button><button class="btn-icon reader-music-button" id="readerMusicBtn" type="button" aria-label="Настроить музыку" aria-expanded="false" aria-controls="readerMusicPanel">♫</button><button type="button" class="reader-progress" id="readerProgress" title="Перейти к месту в книге" aria-label="Перейти к месту в книге">0 / 0</button></header>
     <div class="reader-progress-track" aria-hidden="true"><div id="readerProgressFill"></div></div>
     <aside class="reader-music-notice" id="readerMusicNotice" role="status" hidden><span id="readerMusicMessage"></span><button class="preview-btn" id="readerMusicRetryBtn" type="button">Включить музыку</button></aside>
-    <aside class="reader-music-panel card" id="readerMusicPanel" aria-label="Музыка во время чтения" hidden><header><h2>Ваш музыкальный поток</h2><button class="btn-icon" id="readerMusicCloseBtn" type="button" aria-label="Закрыть настройки музыки">×</button></header><label class="setting-label" for="readerMusicModeInput">Режим<select class="select-input" id="readerMusicModeInput"><option value="focus">◌ Focus · 150–299</option><option value="jazz">♫ Jazz Flow · 300–499</option><option value="adrenaline" selected>♥ Adrenaline · 300–499</option><option value="hyperflow">≋ Hyperflow · 500–799</option><option value="extreme">ϟ Extreme · 800+</option><option value="silence">○ Silence · без музыки</option></select></label><div class="reader-music-volume"><div class="music-volume-control"><label for="readerMusicVolumeInput"><span>Громкость</span><span id="readerMusicVolumeValue">25%</span></label><input id="readerMusicVolumeInput" type="range" min="0" max="100" step="1" value="25" aria-label="Громкость музыки"></div><button class="preview-btn music-mute-button" id="readerMusicMuteBtn" type="button" aria-label="Выключить звук" aria-pressed="false">♫</button></div></aside>
+    <aside class="reader-music-panel card" id="readerMusicPanel" aria-label="Музыка во время чтения" hidden><header><h2>Ваш музыкальный поток</h2><button class="btn-icon" id="readerMusicCloseBtn" type="button" aria-label="Закрыть настройки музыки">×</button></header><label class="setting-label" for="readerMusicModeInput">Режим<select class="select-input" id="readerMusicModeInput"><option value="focus">◌ Focus · 150–299</option><option value="jazz">♫ Jazz Flow · 300–499</option><option value="adrenaline" selected>◎ Орбита · 300–499</option><option value="hyperflow">≋ Hyperflow · 500–799</option><option value="extreme">ϟ Extreme · 800+</option><option value="silence">○ Silence · без музыки</option></select></label><div class="reader-music-volume"><div class="music-volume-control"><label for="readerMusicVolumeInput"><span>Громкость</span><span id="readerMusicVolumeValue">25%</span></label><input id="readerMusicVolumeInput" type="range" min="0" max="100" step="1" value="25" aria-label="Громкость музыки"></div><button class="preview-btn music-mute-button" id="readerMusicMuteBtn" type="button" aria-label="Выключить звук" aria-pressed="false">♫</button></div></aside>
+    <dialog id="bookNavigation" aria-labelledby="bookNavTitle">
+      <form method="dialog"><header><h2 id="bookNavTitle">Место в книге</h2><button class="btn-icon" aria-label="Закрыть">×</button></header>
+        <label id="sectionField">Страница или раздел<select id="bookSection" class="select-input"></select></label>
+        <label for="bookPosition">Позиция <output id="positionPercent"></output></label>
+        <input id="bookPosition" type="range" min="0" step="1">
+        <p id="positionPreview"></p>
+        <button type="button" class="start-btn" id="applyPosition">Перейти сюда</button>
+      </form>
+    </dialog>
     <div class="reader-stage">
       <div class="reader-focus-guides" aria-hidden="true"></div>
       <div class="word-display" id="wordDisplay" aria-live="off"><span class="word-before"></span><span class="word-focus"></span><span class="word-after"></span></div>

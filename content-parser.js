@@ -206,7 +206,7 @@
     return result;
   }
 
-  const api = { version: 2, tokenize, readMarkdown };
+  const api = { version: 4, tokenize, readMarkdown };
   root.FastReadContent = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

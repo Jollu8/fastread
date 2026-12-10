@@ -105,19 +105,13 @@ async function cachedDocuments(page) {
     await page.waitForTimeout(2900);
     assert.equal(await page.locator("#readerProgress").textContent(), progress);
     assert.equal(await page.locator("#pauseBtn").getAttribute("aria-label"), "Продолжить");
-    const pageCount = Number((await page.locator("#codePageLabel").textContent()).split("/")[1].trim());
-    assert.ok(pageCount > 1);
-    for (let index = 0; index < pageCount; index++) {
-      const bounds = await page.locator("#codeContent").evaluate(element => ({height:element.clientHeight,scroll:element.scrollHeight,width:element.clientWidth,scrollWidth:element.scrollWidth,stage:document.querySelector('.reader-stage').clientHeight,card:document.getElementById('codeCard').clientHeight,lineHeight:getComputedStyle(element).lineHeight}));
-      assert.ok(bounds.scroll <= bounds.height + 1 && bounds.scrollWidth <= bounds.width + 1, `code page ${index + 1} fits without scrolling: ${JSON.stringify(bounds)}`);
-      if (index < pageCount - 1) await page.locator("#codePageNextBtn").click();
-    }
-    assert.ok((await page.locator("#codeContent").textContent()).includes("line60"));
+    assert.equal(await page.locator("#codeContent").textContent(), longCode);
+    assert.ok(await page.locator("#codePages").isHidden());
     for (const [width,height] of [[320,568],[667,375],[390,844],[375,667]]) {
       await page.setViewportSize({width,height});
       await page.waitForTimeout(50);
-      const fits = await page.locator("#codeContent").evaluate(element => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1);
-      assert.ok(fits, `code reflows without scrolling at ${width}×${height}`);
+      const fits = await page.locator("#codeContent").evaluate(element => element.scrollHeight > element.clientHeight && element.scrollWidth <= element.clientWidth + 1);
+      assert.ok(fits, `code scrolls inside its card at ${width}×${height}`);
       const continueButton = await page.locator("#codeContinueBtn").boundingBox();
       assert.ok(continueButton.y >= 0 && continueButton.y + continueButton.height <= height, "continue remains reachable");
     }
@@ -134,7 +128,7 @@ async function cachedDocuments(page) {
     await page.waitForFunction(() => document.getElementById("readerScreen").dataset.mode === "word");
     await page.locator("#pauseBtn").click();
     await page.locator("#exitBtn").click();
-    console.log("✓ Code waits for the user, paginates, resumes and restores at the same fragment");
+    console.log("✓ Code waits for the user, shows the full block, resumes and restores at the same fragment");
 
     await upload(page, "last-code.md", "```python\nprint('Готово')\n```");
     await page.locator("#startBtn").click();
