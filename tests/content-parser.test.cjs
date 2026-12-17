@@ -135,3 +135,35 @@ test("PDF margins are distinct from body numbers and wraps continue across pages
   assert.deepEqual(content.cleanPdfPages([page(1, ["1", "Пере-"]), page(2, ["ход. Дальше."]), page(3, ["Конец."])]),
     [["1", "Переход."], ["Дальше."], ["Конец."]]);
 });
+
+test("raw snippets keep layout and stop before prose", () => {
+  for (const text of [
+    "def f(x):\n    return x * 2\n\nprint(f(2))",
+    "const x = '<script>';\nconsole.log(x);",
+    "#include <iostream>\n\nint main() {\n  std::cout << 42;\n  return 0;\n}",
+    "SELECT id, name\nFROM users\nWHERE id > 0;",
+    "<div>\n  <b>Hello</b>\n</div>", ".card {\n  color: red;\n}",
+    '{\n  "nested": {\n    "s": "}"\n  },\n  "n": 2\n}',
+    "$ npm install\ngit status"
+  ]) {
+    const [before, item, ...after] = content.tokenize("До\n" + text + "\nПосле блока.");
+    assert.deepEqual([before, item.type, item.text, after], ["До", "code", text, ["После", "блока."]]);
+  }
+  const prose = "Select a topic\nReturn to the book.\n# Глава\nВстреча в 12:00; всё готово.";
+  assert.deepEqual(content.tokenize(prose), prose.split(/\s+/));
+});
+
+test("expressions, addresses, dates and quantities remain intact", () => {
+  const tokens = ["E = mc²", "и", "a² + b² = c²", "https://a.org/a(b)?v=2.1",
+    "a.b@example.org", "12.03.2025", "2 мая 2026", "v1.2.3", "3,14 кг", "12.5 м/с"];
+  assert.deepEqual(content.tokenize(tokens.join(" ")), tokens);
+});
+
+test("multiline math is one reading stop", () => {
+  for (const parse of [content.tokenize, content.readMarkdown]) {
+    for (const text of ["x = a +\n  b\ny = 2", "$$\na = 1\nb = 2\n$$"]) {
+      const [item, ...after] = parse(text + "\nДальше текст.");
+      assert.deepEqual([item.type, item.text, after], ["formula", text, ["Дальше", "текст."]]);
+    }
+  }
+});

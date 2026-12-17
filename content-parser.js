@@ -45,6 +45,96 @@
     return matches;
   }
 
+  // Match complete expressions before interpreting their parentheses as prose.
+  const atom = String.raw`(?:\d+(?:[.,]\d+)?|(?:sin|cos|log|sqrt|[\p{L}])\([^()\n]+\)|(?:mc|[a-zA-Zα-ωΑ-Ω])\d*|[√∑]?\([^()\n]+\))`;
+  const expression = new RegExp(String.raw`${atom}[²³]?(?:[ \t]*[=≈≤≥±+*/^×÷−-][ \t]*[-+]?${atom}[²³]?)+[.,;:!?]?(?=\s|$)`, "uy");
+  const literal = /(?:https?:\/\/|www\.)\S+|\$[^$\n]+\$[.,;:!?]?|\\\(.+?\\\)[.,;:!?]?|\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\s+\d{4}(?: +г\.)?[.,;:!?]?|[+-]?\d+(?:[.,]\d+)?[ \t]+(?:°[CFС]|%|кг|мг|г|км|см|мм|м|мл|л|ч|мин|с|МБ|ГБ|МГц|Гц|Вт|kg|mg|g|km|cm|mm|m|ms|s|MB|GB|Hz|W)(?:[²³]|\/(?:ч|с|s|h))?[.,;:!?]?(?=\s|$)/uy;
+
+  function codeKind(s, next = "") {
+    if (/^(?:from\s+[\w.]+\s+import\s+|import\s+[\w.]+(?:\s+as\s+\w+|,\s*[\w.]+)*$|(?:async\s+)?(?:def|class|if|for|while|with|elif|except)\s+.+:\s*(?:#.*)?$)/.test(s)) return "python";
+    if (/^(?:export\s+)?(?:async\s+)?(?:function\s*[\w$]*\s*\(|(?:const|let|var)\s+[\w$]+\s*=|class\s+\w+.*\{|import\s+.+\s+from\s+)|=>\s*[{(\w]/.test(s)) return "js";
+    if (/^#include\s*[<"]|^(?:using namespace \w+;|(?:std::)?(?:cout|cin)\s*(?:<<|>>)|(?:int|void|double|float|bool|char|auto|string)\s+\w+\s*[=(;])/.test(s)) return "cpp";
+    if (/^(?:INSERT INTO|UPDATE\s+\w+\s+SET|(?:CREATE|DROP|ALTER) TABLE|DELETE FROM)\s+\S/i.test(s) ||
+        (/^SELECT\b/i.test(s) && (/\sFROM\s|\s(?:\*|\d+);?$|;$/i.test(s) ||
+          /^FROM\s/i.test(next) || /^SELECT(?:\s+[\w.]+,)?$/i.test(s) && /^[\w.]+[, ]/.test(next)))) return "sql";
+    if (/^(?:<!doctype html>|<[a-z][\w:-]*(?:\s+[^>]*)?\/?>(?:.*<\/[\w:-]+>)?)$/i.test(s)) return "html";
+    if (/^[.#]?[\w-][\w >,:.#-]*\{(?:\s*|[^}]*:[^}]*\})$/.test(s)) return "css";
+    if (/^(?:\$\s+[a-zA-Z./_-]+|(?:sudo\s+)?(?:git|npm|npx|yarn|pnpm|pip3?|docker)\s+[\w@-]+|(?:sudo\s+)?(?:cd|echo|mkdir)\s+\S+|(?:python3?|node|curl|wget|ls|grep|cat|chmod|bash)\s+(?:[-./~"']|\S+[./]|https?:)|(?:ls|pwd|whoami|clear)$)/.test(s)) return "shell";
+    if (/^(?:[\w$.]+\([^;]*\);?|(?:if|for|while|switch)\s*\(.*\)\s*\{)$/.test(s) ||
+        /^[\w$.]+\s*=\s*(?:["'[{]|[\w.]+\(|.+;$)/.test(s) ||
+        (/^[\w$.]+\s*=\s*.+/.test(s) && /^(?:print|console\.log)\(/.test(next))) return "code";
+    return "";
+  }
+
+  function rawBlock(lines, start, formulasOnly) {
+    const first = lines[start].trim();
+    if (!first) return;
+    let end = start + 1;
+    const block = (type, language = "") => ({ end, item: { type, text: lines.slice(start, end).join("\n"), language } });
+    const close = first.startsWith("$$") ? "$$" : first.startsWith("\\[") ? "\\]" : "";
+    if (close) {
+      while (end <= lines.length && lines[end - 1].trim() &&
+             !(lines[end - 1].trim().endsWith(close) && (end > start + 1 || first.length > 2))) end++;
+      if (end <= lines.length && lines[end - 1].trim().endsWith(close)) return block("formula");
+      return;
+    }
+    const math = /^(?!.*[a-zA-Z]{3,}\s+[a-zA-Z]{2,})[a-zA-Zα-ωΑ-Ω\d\s.,=≈≤≥±+*/^×÷−()²³√-]+$/u;
+    if (/[=≈≤≥]/.test(first) && math.test(first) && !/==|=>/.test(first)) {
+      while (end < lines.length) {
+        const s = lines[end].trim();
+        if (!s || !math.test(s) || !(/^[=+*/−-]|[=≈≤≥]/.test(s) || /[=+*/−-]$/.test(lines[end - 1].trim()))) break;
+        end++;
+      }
+      if (end > start + 1) {
+        if (!/^(?:print|console\.log)\(/.test(lines[end]?.trim() || "")) return block("formula");
+        if (!formulasOnly) {
+          end++;
+          return block("code");
+        }
+      }
+      end = start + 1;
+    }
+    if (formulasOnly) return;
+    if (/^[{[]/.test(first) && (first.length === 1 || /^(?:\{\s*"|\[\s*["{\d])/.test(first))) {
+      let depth = 0;
+      for (let i = start; i < lines.length; i++) {
+        if (i > start && !/^\s*(?:["{}\[\]\d,-]|true|false|null|$)/.test(lines[i])) break;
+        for (const token of lines[i].matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]/g)) {
+          if (token[0][0] !== '"') depth += CLOSERS.has(token[0]) ? -1 : 1;
+        }
+        if (depth <= 0) {
+          const text = lines.slice(start, i + 1).join("\n");
+          try { JSON.parse(text); return { end: i + 1, item: { type: "code", text, language: "json" } }; }
+          catch { break; }
+        }
+      }
+    }
+    const comment = /^(?:#|\/\/|\/\*|\* |-- )/;
+    let kind = codeKind(first, (lines[end] || "").trim());
+    if (!kind && comment.test(first)) kind = codeKind((lines[end] || "").trim());
+    if (kind) {
+      for (let i = end; i < lines.length; i++) {
+        const s = lines[i].trim();
+        if (!s) continue;
+        const previous = lines[end - 1].trim();
+        const sql = kind === "sql" && !previous.endsWith(";") &&
+          (/^(?:from|where|(?:left |inner )?join|order by|group by|having|limit|and|or|values|set)\s+/i.test(s) ||
+           (/^SELECT$|,$/i.test(previous) && /^[\w.*]+(?:,|$|\s+FROM\s+)/i.test(s)));
+        const continuation = /^[{}()[\];,]+$|^<\/[\w:-]+>$|^(?:else|try|finally):$|^}\s*else\s*\{|^(?:return|throw|await|yield|pass|break|continue)(?:;|$)/.test(s) ||
+          (/^\s/.test(lines[i]) && /[;,:]$|[=(){}]|[+*/-]=|^(?:return|throw|await|yield)\s|^[\w$]+:\s/.test(s)) ||
+          (kind === "css" && /^[\w-]+\s*:\s*.+;?$/.test(s)) ||
+          (kind === "html" && /^<[\w-]+[^>]*>$/.test(previous) && !s.startsWith("<") && /^<\//.test((lines[i + 1] || "").trim()));
+        const nextKind = codeKind(s);
+        if (i > end && nextKind && nextKind !== kind && ![kind, nextKind].includes("code")) break;
+        if (i > end && !nextKind && !/^\s/.test(lines[i]) && !/^[})\]]/.test(s)) break;
+        if (!(sql || continuation || nextKind || comment.test(s))) break;
+        end = i + 1;
+      }
+      return block("code", kind === "code" ? "" : kind);
+    }
+
+  }
+
   function tokenizeProse(text) {
     const result = [];
     // Paragraph boundaries also bound bracket/quote lookahead.
@@ -58,6 +148,16 @@
       };
       while (index < paragraph.length) {
         const character = paragraph[index];
+        if (!index || /\s/.test(paragraph[index - 1])) {
+          literal.lastIndex = expression.lastIndex = index;
+          const match = literal.exec(paragraph) || expression.exec(paragraph);
+          if (match) {
+            flush();
+            result.push(match[0]);
+            index += match[0].length;
+            continue;
+          }
+        }
         if (PAIRS.has(character) && isBoundary(paragraph[index - 1])) {
           let end = matches.get(index) ?? -1;
           if (end > index) {
@@ -76,20 +176,29 @@
     return result;
   }
 
-  function tokenize(text) {
+  function tokenize(text, formulasOnly = false) {
     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
     const segments = [];
     let prose = [];
     const flush = () => { segments.push(...tokenizeProse(prose.join("\n"))); prose = []; };
     for (let index = 0; index < lines.length; index += 1) {
       const fence = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^\n]*$/.exec(lines[index]);
-      if (!fence) { prose.push(lines[index]); continue; }
+      if (!fence) {
+        const block = rawBlock(lines, index, formulasOnly);
+        if (!block) prose.push(lines[index]);
+        else {
+          flush();
+          segments.push(block.item);
+          index = block.end - 1;
+        }
+        continue;
+      }
       const fenceCharacter = fence[1][0];
       const closing = new RegExp(`^ {0,3}${fenceCharacter}{${fence[1].length},}\\s*$`);
       let end = index + 1;
       while (end < lines.length && !closing.test(lines[end])) end += 1;
       flush();
-      const code = lines.slice(index + 1, end).join("\n").replace(/\n+$/u, "");
+      const code = lines.slice(index + 1, end).join("\n");
       if (code.trim()) segments.push({ type: "code", text: code, language: fence[2] || "" });
       index = end;
     }
@@ -113,7 +222,7 @@
     }
     const result = [];
     let prose = "";
-    const flush = () => { result.push(...tokenizeProse(prose)); prose = ""; };
+    const flush = () => { result.push(...tokenize(prose, true)); prose = ""; };
 
     function inlinePlain(tokens, fallback = "") {
       if (!Array.isArray(tokens)) return decodeEntities(fallback);
@@ -174,7 +283,7 @@
           if (heading) result.push({ type: "heading", text: heading, level: token.depth || 1 });
         } else if (token.type === "code") {
           flush();
-          if (token.text?.trim()) result.push({ type: "code", text: token.text.replace(/\n+$/u, ""), language: (token.lang || "").split(/\s/u)[0] });
+          if (token.text?.trim()) result.push({ type: "code", text: token.text, language: (token.lang || "").split(/\s/u)[0] });
         } else if (token.type === "table") {
           flush();
           const rows = [token.header, ...token.rows].map((row) => row.map((cell) => inlinePlain(cell.tokens, cell.text).trim()));
@@ -241,7 +350,7 @@
     return cleaned;
   }
 
-  const api = { version: 5, tokenize, readMarkdown, cleanPdfPages, joinPdfLines };
+  const api = { version: 6, tokenize, readMarkdown, cleanPdfPages, joinPdfLines };
   root.FastReadContent = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

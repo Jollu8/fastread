@@ -227,7 +227,7 @@
   function isCachedWords(value) {
     return Array.isArray(value) && value.length > 0 && value.every((word) =>
       typeof word === "string" ||
-      (word && typeof word === "object" && ["group", "heading", "code", "table"].includes(word.type) && typeof word.text === "string"));
+      (word && typeof word === "object" && ["group", "heading", "code", "formula", "table"].includes(word.type) && typeof word.text === "string"));
   }
 
   function createId() {
@@ -886,7 +886,7 @@
 
   function isWholeCard(item) {
     const textLimit = window.innerHeight < 460 ? 90 : window.innerHeight < 620 ? 180 : 280;
-    return typeof item === "object" && (item.type === "code" || item.type === "table" || item.text.length > textLimit);
+    return typeof item === "object" && (item.type === "code" || item.type === "formula" || item.type === "table" || item.text.length > textLimit);
   }
 
   function renderWord(index, repaginate = true) {
@@ -904,21 +904,27 @@
     if (isWholeCard(item)) {
       readerScreen.dataset.mode = "code";
       codeCard.hidden = false;
-      $("codeHeading").textContent = item.type === "table" ? "Таблица" : item.type === "code" ? "Прочитайте код целиком" : item.type === "heading" ? "Заголовок" : "Фраза целиком";
+      copyCode.hidden = item.type !== "code";
+      copyCode.textContent = "Копировать";
+      $("codeHeading").textContent = item.type === "formula" ? "Формула" : item.type === "table" ? "Таблица" : item.type === "code" ? "Прочитайте код целиком" : item.type === "heading" ? "Заголовок" : "Фраза целиком";
       $("codeLanguage").textContent = item.language || (item.type === "table" ? "Markdown" : "");
       if (repaginate || previous !== index) {
         codePageIndex = 0;
-        codePages = item.type === "code" ? [item.text] : paginateCode(item.text);
+        codePages = ["code", "formula"].includes(item.type) ? [item.text] : paginateCode(item.text);
         if (previous !== index) codeContent.scrollTop = 0;
       }
       renderCodePage();
-    } else if (typeof item === "object") {
+    } else if (typeof item === "object" || item.length > 22 || /\s/.test(item)) {
       readerScreen.dataset.mode = "group";
       const group = $("groupDisplay");
       group.hidden = false;
-      group.textContent = item.text;
-      group.dataset.kind = item.type;
-      group.style.fontSize = `${item.text.length > 150 ? 20 : item.text.length > 70 ? 24 : item.text.length > 35 ? 29 : 36}px`;
+      group.textContent = itemText(item);
+      group.dataset.kind = item.type || "text";
+      group.style.fontSize = `${group.textContent.length > 150 ? 20 : group.textContent.length > 70 ? 24 : group.textContent.length > 35 ? 29 : 36}px`;
+      group.scrollTop = 0;
+      while (group.scrollHeight > group.clientHeight && parseInt(group.style.fontSize) > 16) {
+        group.style.fontSize = (parseInt(group.style.fontSize) - 2) + "px";
+      }
     } else {
       readerScreen.dataset.mode = "word";
       wordDisplay.hidden = false;
@@ -942,18 +948,20 @@
     updateReaderStatus();
   }
 
+  function endsSentence(text) {
+    return /[.!?…][»”’"')\]]*$/u.test(text) &&
+      !/(?:^|\s)(?:[A-ZА-ЯЁ]|т|д|п|др|г|ул|стр|рис|см|им|напр|Mr|Mrs|Dr|Prof|etc|(?:\p{L}\.)+\p{L})\.$/u.test(text);
+  }
+
   function delayAfterWord(index) {
     const item = words[index];
-    const text = typeof item === "string" ? item : item.text;
-    const beat = 60000 / Number(wpmInput.value);
+    const text = itemText(item);
     const count = text.trim().split(/\s+/u).length;
-    let multiplier = Math.max(1, count * .85);
-    if (item?.type === "heading") multiplier = Math.max(3.5, multiplier + 1.5);
-    if (typeof item === "object") multiplier = Math.max(2.8, multiplier);
-    if (/[.!?…][)\]»”"']*$/u.test(text)) multiplier += .65;
-    else if (/[,;:][)\]»”"']*$/u.test(text)) multiplier += .3;
-    if (text.length > 12 && typeof item === "string") multiplier += Math.min(.6, (text.length - 12) * .04);
-    return beat * multiplier;
+    const length = Math.min(1.4, Math.max(0, text.length / count - 8) * .06);
+    const complexity = /[=≈±√^@]|:\/\/|\d[.,]\d/.test(text) ? .45 : 0;
+    const punctuation = endsSentence(text) ? .65 : /[,;:][)\]»”"']*$/u.test(text) ? .3 : 0;
+    const minimum = item.type === "heading" ? 3.5 : typeof item === "object" ? 2.8 : 1;
+    return 60000 / Number(wpmInput.value) * Math.max(minimum, Math.max(1, count * .85) + Math.max(length, complexity, punctuation));
   }
 
   function showCompletion() {
@@ -1073,7 +1081,7 @@
       if (index < 0 || index >= words.length - 1) return true;
       const structural = item => item.type && item.type !== "group";
       return structural(words[index]) || structural(words[index + 1]) ||
-        /[.!?…][»”’"')\]]*$/u.test(itemText(words[index]));
+        endsSentence(itemText(words[index]));
     };
     let start = displayedIndex, end = displayedIndex;
     while (!boundary(start - 1)) start--;
@@ -1210,6 +1218,15 @@
     isPlaying ? pause() : play();
   }
 
+  document.addEventListener("paste", event => {
+    if (readerScreen.classList.contains("active") || loadingFile ||
+        event.target.closest("input, textarea, [contenteditable], dialog")) return;
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text?.trim()) return;
+    event.preventDefault();
+    void loadFile(new File([text], "Вставленный текст.txt", { type: "text/plain" }));
+  });
+
   $("chooseFileBtn").addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
@@ -1273,6 +1290,23 @@
     saveState();
   });
   pauseBtn.addEventListener("click", () => isPlaying ? pause() : play());
+  const copyCode = document.createElement("button");
+  copyCode.type = "button";
+  copyCode.className = "code-copy";
+  codeCard.querySelector(".code-card-header").append(copyCode);
+  copyCode.addEventListener("click", async () => {
+    const item = words[displayedIndex];
+    try {
+      await navigator.clipboard.writeText(item.text);
+      if (item === words[displayedIndex]) copyCode.textContent = "Скопировано";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(codeContent);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      copyCode.textContent = "Скопируйте вручную";
+    }
+  });
   $("codeContinueBtn").addEventListener("click", play);
   $("codePagePrevBtn").addEventListener("click", () => { codePageIndex = Math.max(0, codePageIndex - 1); renderCodePage(); });
   $("codePageNextBtn").addEventListener("click", () => { codePageIndex = Math.min(codePages.length - 1, codePageIndex + 1); renderCodePage(); });
@@ -1338,6 +1372,10 @@
     if (readerScreen.classList.contains("active") && displayedIndex >= 0) {
       if (readerScreen.dataset.mode === "complete") return;
       renderWord(displayedIndex);
+      if (isPlaying && isWholeCard(words[displayedIndex])) {
+        holdingCode = true;
+        pause();
+      }
     }
   });
   window.addEventListener("pagehide", () => { pause({ immediate: true }); });
